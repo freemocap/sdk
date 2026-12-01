@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import {PlaybackEditingContext,useEditingBridge} from "../../playback-editing";
+import { useContext,useCallback, useEffect, useMemo, useRef } from "react";
 import { Object3D } from "three";
 import {
   ViewportStateProvider,
@@ -144,6 +145,24 @@ function serializeWheelEvent(e: WheelEvent, rect: DOMRect) {
 }
 export function ThreeJsCanvas({calibration, pointCloud, getRecordingTime}: {calibration: LoadedCalibration | null;
   pointCloud?: PointCloudPlayback; getRecordingTime?: () => number | null}) {
+  useEditingBridge(VIEWPORT_WORKER);
+  const editor=useContext(PlaybackEditingContext);
+  const radius=useMemo(()=>{
+    const v=editor?.mesh?.vertices;
+    if(!v)return 0;
+    let max=0;
+    for(let i=0;i<v.length;i+=3)max=Math.max(max,v[i]*v[i]+v[i+1]*v[i+1]+v[i+2]*v[i+2]);
+    return Math.sqrt(max);
+  },[editor?.mesh]);
+  const focus=()=>{
+    const center=editor?.comparison?.pose.position??editor?.pose?.position;
+    if(center&&editor?.focusFrom&&radius)VIEWPORT_WORKER.postMessage({type:'focusTarget',data:{center,from:editor.focusFrom,radius}});
+  };
+  const focused=useRef<unknown>(null);
+  useEffect(()=>{
+    if(!editor?.mesh||!editor.focusFrom)return;
+    if((editor.pose||editor.comparison)&&focused.current!==editor.mesh){focus();focused.current=editor.mesh;}
+  },[editor?.mesh,editor?.pose,editor?.comparison,editor?.focusFrom,radius]);
   const cloudProgress = usePointCloudForwarder(VIEWPORT_WORKER, pointCloud, getRecordingTime);
   const camerasPaused = false;
   const {
@@ -232,7 +251,7 @@ export function ThreeJsCanvas({calibration, pointCloud, getRecordingTime}: {cali
   // model extent (not just a rigid body's single origin), then leave user orbit
   // and zoom alone for the rest of that model selection.
   useEffect(() => {
-    if (isLive) return;
+    if (isLive||editor?.focusFrom) return;
     let fitted = false;
     let definitions = getModels();
     const reset = subscribeToModels(next => {
@@ -254,7 +273,7 @@ export function ThreeJsCanvas({calibration, pointCloud, getRecordingTime}: {cali
     };
     VIEWPORT_WORKER.addEventListener('message', receive);
     return () => {reset(); VIEWPORT_WORKER.removeEventListener('message', receive);};
-  }, [isLive, subscribeToModels, getModels, getLatestModelFrames, cameraFitWorkspace, pointCloud?.manifestUrl]);
+  }, [isLive, subscribeToModels, getModels, getLatestModelFrames, cameraFitWorkspace, pointCloud?.manifestUrl,!!editor?.focusFrom]);
 
   const handleFit = useCallback(() => {
     // Frame every RECONSTRUCTED thing — a person and a board both belong in the shot —
@@ -388,10 +407,10 @@ export function ThreeJsCanvas({calibration, pointCloud, getRecordingTime}: {cali
             background: "var(--color-bg-primary)",
           }}
         />
-        {cloudProgress && cloudProgress.status !== 'idle' && <div role="status" className="tag text sm" style={{position: 'absolute', bottom: 8, left: 8, pointerEvents: 'none'}}>
-          {cloudProgress.status === 'error' ? 'Point cloud loading failed' : cloudProgress.status === 'ready' ? 'Point cloud ready' : `Loading point cloud ${cloudProgress.totalBytes ? Math.round(100 * cloudProgress.loadedBytes / cloudProgress.totalBytes) : 0}%`}
+        {cloudProgress && cloudProgress.status !== 'idle' && cloudProgress.status !== 'ready' && <div role="status" className="tag text sm" style={{position: 'absolute', bottom: 8, left: 8, pointerEvents: 'none'}}>
+          {cloudProgress.status === 'error' ? 'Point cloud loading failed' : `Loading point cloud ${cloudProgress.totalBytes ? Math.round(100 * cloudProgress.loadedBytes / cloudProgress.totalBytes) : 0}%`}
         </div>}
-        <ViewportOverlay onFitCamera={handleFit} onResetCamera={handleReset} />
+        <ViewportOverlay onFocusTarget={editor?.focusFrom&&(editor.pose||editor.comparison)?focus:undefined} onFitCamera={handleFit} onResetCamera={handleReset} />
         <PinnedInspection />
       </div>
     </ViewportStateProvider>

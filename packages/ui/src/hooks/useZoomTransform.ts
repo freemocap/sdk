@@ -13,6 +13,7 @@ function getTouchDistance(touches: React.TouchList): number {
 export interface ZoomTransformResult {
     /** CSS to apply to the content wrapper div (transform + transformOrigin + size) */
     zoomWrapperStyle: React.CSSProperties;
+    vectorViewportStyle: React.CSSProperties;
     /** Cursor to apply to the outer container */
     cursor: 'auto' | 'grab' | 'grabbing';
     /** Event handlers to spread onto the outer container div */
@@ -213,5 +214,10 @@ export function useZoomTransform(
         onDoubleClick: handleDoubleClick,
     }), [handlePointerDown, handlePointerMove, handlePointerUp, handleTouchStart, handleTouchMove, handleTouchEnd, handleDoubleClick]);
 
-    return { zoomWrapperStyle, cursor, containerHandlers };
+    // Resize the SVG's layout viewport. An outer CSS scale would enlarge its
+    // already painted non-scaling strokes as well as the source image.
+    const vectorViewportStyle: React.CSSProperties = {
+        position:'absolute',left:pan.x,top:pan.y,width:`${zoom*100}%`,height:`${zoom*100}%`,pointerEvents:'none',
+    };
+    return { zoomWrapperStyle, vectorViewportStyle, cursor, containerHandlers };
 }

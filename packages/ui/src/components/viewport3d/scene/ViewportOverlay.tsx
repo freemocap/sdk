@@ -1,20 +1,25 @@
-import { useCallback } from "react";
+import {useContext} from 'react';
+import {PlaybackEditingContext} from '../../../playback-editing';
+import AnchoredInfo from "@/components/ui-components/AnchoredInfo";
 import IconButton from "@/components/ui-components/IconButton";
 
 import { ViewportPanel } from "./ViewportPanel";
 import "./viewport-overlay.css";
 interface ViewportOverlayProps {
     onFitCamera: () => void;
+    onFocusTarget?:()=>void;
     onResetCamera: () => void;
 }
 /** DOM chrome drawn over the 3D canvas: the viewport panel (top-left), camera actions
  *  (bottom-right) and the mouse-controls hint (bottom-left). */
-export function ViewportOverlay({ onFitCamera, onResetCamera }: ViewportOverlayProps) {
+export function ViewportOverlay({ onFitCamera, onResetCamera,onFocusTarget }: ViewportOverlayProps) {
 
+    const editing=useContext(PlaybackEditingContext);
     return (
         <>
             <ViewportPanel />
-            <div className="vp-actions">
+            {editing?.sceneControls}
+            <div className="vp-actions">{onFocusTarget&&<button type="button" onClick={onFocusTarget}>Focus target</button>}
                 <IconButton
                     icon="frame-icon"
                     onClick={onFitCamera}
@@ -32,9 +37,7 @@ export function ViewportOverlay({ onFitCamera, onResetCamera }: ViewportOverlayP
                     tooltipPosition="pos-top-right"
                 />
             </div>
-            <p className="vp-controls-hint">
-                Drag to orbit · Right-drag to pan · Scroll to zoom · Click a point or bone to inspect it
-            </p>
+            <div className="vp-controls-hint" style={{pointerEvents:'auto'}}><AnchoredInfo title="3D navigation" text="Drag to orbit, right-drag to pan, scroll to zoom. Click a point or bone to inspect it."/></div>
         </>
     );
 }

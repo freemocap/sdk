@@ -345,3 +345,53 @@ is on demand, with resource disposal on unmount. `onViewRotation` receives a
 row-major 3×3 object-to-camera rotation with no translation. Camera coordinates
 are +X right, +Y up, -Z forward. This callback supports application-owned angular
 projections; it does not prescribe a projection or histogram algorithm.
+
+## Completion summaries and statistics
+
+For compact live progress, render `OperationRow` with the retained operation
+snapshot and an optional application-owned phase title. It shows the existing
+Core progress bar, measured counts/units, operation timing, state, and current
+worker detail. Pair it with `RunActivity` for run elapsed time and update age.
+Keep the subscription in the application lifetime, outside the panel; use the
+existing `pipeline_snapshot` WebSocket stream rather than a panel polling loop.
+The server's `OperationContext.phase(stage, detail, completed=..., total=...,
+unit=...)` reports a phase within one scheduled operation. Omit all three count
+arguments for unknown work: this clears the previous phase's fraction. Supply
+all three for known work. Subsequent `progress()` calls retain the phase.
+Phase reporting does not schedule work, finish an operation, estimate time, or
+alter cancellation semantics.
+
+`ResultSummary` provides a compact results header, numeric facts, application-owned
+buttons, and optional measurement details behind the existing named info control. `StatisticsTable` provides
+named numeric columns, explicit units, right-aligned tabular numerals and a
+keyboard-focusable horizontal scroll region. Import the shared stylesheet.
+
+This follows the presentation pattern of Core's
+`components/control-panels/recording-info-panel/RecordingCompleteDialog.tsx`
+and SkellyCam's `components/recording-info-panel/RecordingCompleteDialog.tsx`
+with `styles/framerate.css`: structured measurements and
+separate actions. The SDK components have no recording, training, router, native
+shell or network dependency. Applications supply measurements and callbacks.
+Core's existing recording dialog is not migrated by this addition.
+
+```tsx
+import {ResultSummary, StatisticsTable, ButtonSm} from '@freemocap/ui';
+
+<ResultSummary title="Recording results" status="Complete"
+  facts={[{label: 'Frames', value: frameCount}]}
+  actions={<ButtonSm text="Open playback" onClick={openPlayback}/> }>
+  <StatisticsTable caption="Frame timing statistics"
+    columns={[{id: 'median', label: 'Median'}, {id: 'mean', label: 'Mean'},
+      {id: 'std', label: 'Std'}, {id: 'min', label: 'Min'}, {id: 'max', label: 'Max'}]}
+    rows={[{id: 'duration', label: 'Frame duration', unit: 'ms', precision: 3,
+      values: durationStatistics}]}/>
+</ResultSummary>
+```
+
+Values must be finite numbers or null/undefined. Missing and non-finite values
+render as an em dash with an accessible `Not recorded` label; zero remains a
+number. `precision` controls fractional digits per row; the default is three.
+`formatStatistic` exposes the same formatting for numeric facts. The table does
+not derive averages, rank checkpoints or infer units. Keep those domain decisions
+with the producer. A host can place the summary in `PipelineWindow` when a modal
+completion workflow is appropriate, or embed it directly as SkellyClicker does.

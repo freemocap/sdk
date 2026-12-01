@@ -6,7 +6,8 @@ const STATUS_LABELS: Record<TaskOperation['status'], string> = {
 };
 
 /** One backend operation: its state, counts with units, and timing. No client-side scheduling or aggregate percentage. */
-export function OperationRow({operation, title}: {operation: TaskOperation; title: string}) {
+export interface OperationRowProps {operation:TaskOperation;title?:string}
+export function OperationRow({operation, title=operation.label}: OperationRowProps) {
     const {operation_id, label, status, progress_fraction, completed, total, unit, detail} = operation;
     const percent = progress_fraction === null ? undefined : Math.round(progress_fraction * 100);
     const indeterminate = status === 'running' && percent === undefined;
@@ -30,6 +31,6 @@ export function OperationRow({operation, title}: {operation: TaskOperation; titl
                 style={{backgroundColor: color, ...(indeterminate ? {} : {width: `${status === 'complete' ? 100 : percent ?? 0}%`})}}/>
         </div>
         {count && <span className="text sm m-0">{count}</span>}
-        {detail && <details className="text sm"><summary>Details</summary><div style={{overflowWrap: 'anywhere'}}>{detail}</div></details>}
+        {detail && <span className="text sm m-0" style={{overflowWrap:'anywhere'}}>{detail}</span>}
     </div>;
 }

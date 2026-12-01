@@ -2,6 +2,13 @@
 .sdk-workspace-tabs [role=tab]{padding:12px 0;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--gray-300);font:600 13px/1.4 var(--font-sans);cursor:pointer;white-space:nowrap}
 .sdk-workspace-tabs [role=tab][aria-selected=true]{color:var(--gray-100);border-bottom-color:var(--blue-400)}
 .sdk-workspace-tabs [role=tab]:hover{color:var(--gray-100)}
+.sdk-workspace-tab-label{position:relative;display:inline-block;isolation:isolate}
+.sdk-workspace-tabs [data-activity]{position:relative}
+.sdk-workspace-tabs svg.sdk-tab-orbit{position:absolute;inset:2px;width:calc(100% - 4px);height:calc(100% - 4px);overflow:visible;pointer-events:none;color:#ff69b4}
+.sdk-tab-orbit g{animation:sdk-tab-orbit 2.4s linear infinite}
+.sdk-workspace-tabs :is([data-activity=stale],[data-activity=disconnected]){outline:2px dashed var(--warning-400);outline-offset:-2px}
+@keyframes sdk-tab-orbit{from{stroke-dashoffset:0}to{stroke-dashoffset:100}}
+@media(prefers-reduced-motion:reduce){.sdk-tab-orbit g{animation:none}}
 .sdk-workspace-tabs [role=tab]:focus-visible,.sdk-workspace-toolbar :is(button,select,summary):focus-visible{outline:2px solid var(--blue-400);outline-offset:3px}
 .sdk-workspace-toolbar{padding:12px 20px 10px;background:var(--gray-800);border-bottom:1px solid var(--gray-700);flex-shrink:0;color:var(--gray-100)}
 .sdk-workspace-toolbar-main{display:flex;align-items:center;gap:16px 24px;flex-wrap:wrap;min-width:0}
@@ -22,3 +29,31 @@
 @media(max-width:900px){.sdk-workspace-toolbar{padding:10px 12px}.sdk-workspace-toolbar-main{gap:12px}.sdk-run-activity{padding:8px 12px}}
 .playback-navigation-group>button{padding:5px 7px;border:1px solid var(--gray-600);border-radius:4px;color:var(--gray-100);background:var(--gray-900);font:12px var(--font-sans);cursor:pointer}.playback-navigation-group>button:disabled{opacity:.45;cursor:not-allowed}.playback-navigation-group>button:focus-visible{outline:2px solid var(--blue-400);outline-offset:2px}.playback-navigation-group>small{max-width:180px;white-space:normal;line-height:1.3}
 .playback-image-controls .button.btn-danger:not(:hover):not(:focus-visible){background:var(--gray-800);border-color:var(--gray-600);color:var(--gray-100)}
+.playback-controls .playback-navigation-group {
+    display:grid;grid-template-columns:minmax(8ch,auto) auto auto;grid-template-rows:auto 1rem;
+    column-gap:4px;row-gap:1px;align-items:center;
+}
+.playback-controls .playback-navigation-group>span {min-width:10ch}
+.playback-controls .playback-navigation-group>.playback-navigation-detail {
+    grid-column:1/-1;width:0;min-width:100%;overflow:hidden;white-space:nowrap;
+    text-overflow:ellipsis;line-height:1rem;text-align:center;
+}
+.playback-navigation-strip {
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,188px),1fr));
+    width:100%;gap:4px;
+}
+.playback-navigation-strip .playback-navigation-group {
+    grid-template-columns:28px minmax(0,1fr) 28px;min-width:0;
+}
+.playback-navigation-strip .playback-navigation-group>span {grid-column:2;grid-row:1;min-width:0;white-space:nowrap}
+.playback-navigation-strip .playback-navigation-group>button {grid-row:1;padding:0;height:28px;font-size:18px;line-height:1}
+.playback-navigation-strip .playback-navigation-group>button:first-of-type {grid-column:1}
+.playback-navigation-strip .playback-navigation-group>button:last-of-type {grid-column:3}
+.sdk-workspace-tab-icon {display:inline-flex;align-items:center;vertical-align:middle;margin-inline-end:5px}
+
+.playback-controls:has(.playback-navigation-strip) .playback-timeline-scrubber {flex:0 0 100%;width:100%;order:-1}
+.playback-controls .playback-navigation-strip {display:flex;width:auto;align-self:center;align-items:center;flex-wrap:wrap;gap:4px}
+.playback-controls .playback-navigation-strip .playback-navigation-group>span {min-width:0}
+.playback-navigation-strip .playback-navigation-group {display:flex;padding:2px 4px;gap:3px}
+.playback-navigation-strip .playback-navigation-group>button {height:22px;width:22px;font-size:15px}
+.playback-score-legend>span+span {border-inline-start:1px solid var(--gray-600);padding-inline-start:8px}

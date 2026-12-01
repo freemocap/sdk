@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { useViewportState } from "./ViewportStateContext";
-import { LAYER_GROUPS, type LayerGroup, type LayerSpec, type LayerSwatch } from "./layer-catalog";
+import { LAYER_GROUPS, type LayerGroup, type LayerSpec } from "./layer-catalog";
+import {ViewportLayerToggle} from './ViewportLayerToggle';
 import {
     DEFAULT_VISIBILITY,
     type CountedLayerKey,
@@ -117,41 +118,10 @@ function LayerRow({
     nested: boolean;
     onToggle: (key: LayerKey) => void;
 }) {
-    const active = checked && !disabled;
-    return (
-        <button
-            type="button"
-            role="switch"
-            aria-checked={checked}
-            disabled={disabled}
-            title={spec.description}
-            className={clsx("vp-layer-row", nested && "is-nested", !active && "is-off")}
-            onClick={() => onToggle(spec.key)}
-        >
-            <Swatch swatch={spec.swatch} />
-            <span className="vp-layer-label">{spec.label}</span>
-            {spec.countKey !== null && active && <LiveCount countKey={spec.countKey} />}
-            <span className={clsx("icon toggle-container", checked ? "on" : "off")} aria-hidden="true">
-                <span className="icon toggle-circle" />
-            </span>
-        </button>
-    );
-}
-
-function Swatch({ swatch }: { swatch: LayerSwatch | null }) {
-    if (swatch === null) return <span className="vp-swatch is-empty" aria-hidden="true" />;
-    const stops = swatch.colors.flatMap((color, i) => {
-        const from = (i / swatch.colors.length) * 100;
-        const to = ((i + 1) / swatch.colors.length) * 100;
-        return [`${color} ${from}%`, `${color} ${to}%`];
-    });
-    return (
-        <span
-            className={clsx("vp-swatch", `is-${swatch.shape}`)}
-            style={{ background: `linear-gradient(90deg, ${stops.join(", ")})` }}
-            aria-hidden="true"
-        />
-    );
+    return <ViewportLayerToggle label={spec.label} description={spec.description} swatch={spec.swatch}
+        checked={checked} disabled={disabled} nested={nested} onToggle={()=>onToggle(spec.key)}>
+        {spec.countKey !== null && checked && !disabled && <LiveCount countKey={spec.countKey}/>}
+    </ViewportLayerToggle>;
 }
 
 /** A count the renderers update every frame, polled into the DOM without re-rendering React. */

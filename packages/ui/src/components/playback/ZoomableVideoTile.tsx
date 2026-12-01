@@ -1,5 +1,6 @@
 import type {PlaybackPresentationProps} from '../../playback-presentation';
 import {TargetCloseup} from './TargetCloseup';
+import {PlaybackEditingContext} from "../../playback-editing";
 import React, {useCallback, useRef} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useZoomTransform} from '@/hooks/useZoomTransform';
@@ -31,6 +32,7 @@ export const ZoomableVideoTile: React.FC<ZoomableVideoTileProps> = ({
     setPresentationRef,
     setFrameOverlayRef, showTargetCrop, setCropRef, renderImageControls, active, pause, getPresentedImage,
 }) => {
+    const editing = React.useContext(PlaybackEditingContext);
     const surfaceRef=useRef<HTMLDivElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const registerVideo = useCallback((element: HTMLVideoElement | null): void => {
@@ -38,7 +40,7 @@ export const ZoomableVideoTile: React.FC<ZoomableVideoTileProps> = ({
     }, [videoId, setVideoRef]);
     const registerPresentation = useCallback((canvas: HTMLCanvasElement | null): void => setPresentationRef(videoId, canvas), [videoId, setPresentationRef]);
     const registerCrop=useCallback((canvas:HTMLCanvasElement|null)=>setCropRef(videoId,canvas),[videoId,setCropRef]);
-    const { zoomWrapperStyle, cursor, containerHandlers } = useZoomTransform(containerRef);
+    const { zoomWrapperStyle, vectorViewportStyle, cursor, containerHandlers } = useZoomTransform(containerRef);
     const { t } = useTranslation();
 
     return (
@@ -59,9 +61,18 @@ export const ZoomableVideoTile: React.FC<ZoomableVideoTileProps> = ({
                 <canvas ref={registerPresentation} data-video-id={videoId} className="playback-presented-image w-full h-full block"
                     style={{position: 'absolute', inset: 0, objectFit: 'contain', objectPosition:'center top', background: '#000'}} />
             </div>
+            <div style={vectorViewportStyle}>
+                {editing?.renderImageOverlay({videoId,filename,pause,getPresentedFrame:()=>getPresentedImage(videoId)})}
+            </div>
 
             </div>
-            {showTargetCrop && <TargetCloseup topInset={renderImageControls?44:0} surfaceRef={surfaceRef} videoId={videoId} registerCanvas={registerCrop}/>}
+            {editing?.renderCameraInset&&<div className="playback-camera-inset" style={{top:renderImageControls?48:8}}
+                onPointerDown={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()}>
+                {editing.renderCameraInset({videoId,filename,pause,getPresentedFrame:()=>getPresentedImage(videoId)})}
+            </div>}
+            {showTargetCrop && <TargetCloseup topInset={renderImageControls?44:0} surfaceRef={surfaceRef} videoId={videoId} registerCanvas={registerCrop}
+                controls={editing?.renderCropControls?.({videoId,filename,pause,getPresentedFrame:()=>getPresentedImage(videoId)})}
+                overlay={editing?.renderCropOverlay?.({videoId,filename,pause,getPresentedFrame:()=>getPresentedImage(videoId)})}/>}
             {renderImageControls && <div className="playback-image-controls"
                 onPointerDown={event=>event.stopPropagation()} onMouseDown={event=>event.stopPropagation()}
                 onTouchStart={event=>event.stopPropagation()} onWheel={event=>event.stopPropagation()}>

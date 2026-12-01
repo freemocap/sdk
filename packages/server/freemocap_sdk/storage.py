@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import tempfile
+import time
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -111,9 +112,21 @@ def publish_directory(*, staging: Path, destination: Path) -> None:
     staging, destination = Path(staging), Path(destination)
     if not staging.is_dir() or staging.is_symlink():
         raise ValueError("Expected a regular staging directory")
-    if destination.exists():
+    if os.path.lexists(destination):
         raise FileExistsError(destination)
     if staging.stat().st_dev != destination.parent.stat().st_dev:
         raise ValueError("Publication must stay on the same filesystem")
     # Cooperating publishers hold project_lock; rename never copies a partial tree.
-    staging.rename(destination)
+    # Windows scanners/open handles can briefly deny directory renames. An ACL
+    # denial may use the same code, so retry briefly, then propagate the OS error.
+    delays = (0.05, 0.1, 0.2, 0.4, 0.8)
+    for attempt in range(len(delays) + 1):
+        if os.path.lexists(destination):
+            raise FileExistsError(destination)
+        try:
+            staging.rename(destination)
+            return
+        except OSError as error:
+            if getattr(error, "winerror", None) not in (5, 32, 33) or attempt == len(delays):
+                raise
+            time.sleep(delays[attempt])

@@ -37,6 +37,25 @@ class OperationContext:
         # publication, the handler may report its result despite a late request.
         self.run._update(self.node_id, completed=completed, total=total, unit=unit, detail=detail)
 
+    def phase(self, stage: str, detail: str = "", *, completed: int | None = None,
+              total: int | None = None, unit: str | None = None) -> None:
+        """Report the current worker phase without inventing a new scheduled operation.
+
+        Omitted counts mean unknown work and clear the previous phase's fraction.
+        A known phase supplies both counts and their unit; subsequent progress()
+        calls retain this phase. The executor still owns operation completion.
+        """
+        if not stage.strip():
+            raise ValueError("Phase needs a nonempty stage")
+        if (completed is None) != (total is None):
+            raise ValueError("Phase counts must be supplied together")
+        if completed is not None and (not unit or not unit.strip()):
+            raise ValueError("Counted phase needs a unit")
+        if completed is None and unit is not None:
+            raise ValueError("Unknown phase work must not declare a counting unit")
+        self.run._update(self.node_id, stage=stage, detail=detail, completed=completed,
+                         total=total, unit=unit, progress_fraction=None, items=())
+
     def artifacts(self, *, reads=(), writes=()) -> None:
         with self.run._lock:
             old = self.run._operations[self.node_id]

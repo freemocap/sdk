@@ -168,6 +168,33 @@ def test_http_inspection_and_cancel_never_schedule_execution():
         assert run.result is None
 
 
+def test_worker_phase_resets_unknown_counts_without_completing_the_operation():
+    run = PipelineRun(graph(("project",)))
+    observed = []
+    def handler(inputs, ctx):
+        ctx.phase("inference", "Running checkpoint", completed=3, total=10, unit="images")
+        observed.append(run.snapshot()["operations"][0])
+        ctx.phase("load_model", "Loading checkpoint")
+        observed.append(run.snapshot()["operations"][0])
+        ctx.phase("previews", completed=0, total=2, unit="images")
+        ctx.progress(1, 2, "images", "Preview saved")
+        observed.append(run.snapshot()["operations"][0])
+        for kwargs in ({"stage":""}, {"stage":"count", "completed":1},
+                       {"stage":"count", "completed":1, "total":2},
+                       {"stage":"unknown", "unit":"images"}):
+            with pytest.raises(ValueError): ctx.phase(**kwargs)
+        return {"value":"artifact"}
+    run.execute({"project":handler})
+    assert observed[0]["progress_fraction"] == .3
+    assert observed[1]["stage"] == "load_model"
+    assert all(observed[1][key] is None for key in ("completed","total","unit","progress_fraction"))
+    assert observed[1]["status"] == "running"
+    message = cbor2.loads(encode_message("pipeline_snapshot", {"snapshot":run.snapshot()}, timestamp=1, sequence=1, version=1))
+    assert message["snapshot"]["operations"][0]["stage"] == "previews"
+    assert observed[2]["stage"] == "previews" and observed[2]["progress_fraction"] == .5
+    assert run.snapshot()["status"] == "complete"
+
+
 def test_stream_coalesces_per_run_preserves_terminals_and_reconnects():
     async def scenario():
         registry=PipelineRegistry()

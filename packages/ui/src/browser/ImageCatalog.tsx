@@ -2,6 +2,7 @@ import {useState,useRef,useLayoutEffect,useMemo,useEffect,type KeyboardEvent,typ
 import ButtonSm from '../components/ui-components/ButtonSm';
 import SubactionHeader from '../components/ui-components/SubactionHeader';
 import {AnnotationImage,ImagePreview} from './ImagePreview';
+import type {CatalogOverlay} from './ImagePreview';
 
 export interface ImageSelectionToggleProps {
     included:boolean|null;pending?:boolean;disabled?:boolean;error?:string;onToggle:()=>void;label?:string;
@@ -20,6 +21,7 @@ export type ImageCatalogFilter={inclusion:'all'|'included'|'excluded';camera:str
 export interface ImageCatalogItem {
     id:string;groupId:string;groupLabel:string;camera:string;thumbnailUrl:string|null;label:string;detail?:string;
     included:boolean;pending?:boolean;error?:string;
+    fullImageUrl?:string|null;rawFullImageUrl?:string|null;fullOverlay?:CatalogOverlay;
     sourceFrameNumber?:number;cameraId?:string;momentId?:string;
 }
 export interface ImageCatalogNavigation {
@@ -29,6 +31,7 @@ export interface ImageCatalogNavigation {
 export type DatasetImageItem=Omit<ImageCatalogItem,'included'> & {
     facts?:ReactNode;removed?:boolean;
     rawThumbnailUrl?:string|null;fullImageUrl?:string|null;rawFullImageUrl?:string|null;
+    thumbnailOverlay?:CatalogOverlay;fullOverlay?:CatalogOverlay;
 };
 interface ImageCatalogBaseProps {
     actions?:ReactNode;
@@ -37,7 +40,7 @@ interface ImageCatalogBaseProps {
     pending?:boolean;error?:string;onFilterChange?:(filter:ImageCatalogFilter)=>void;navigation?:ImageCatalogNavigation;
 }
 export type ImageCatalogProps=ImageCatalogBaseProps & (
-    {mode?:'selection';items:readonly ImageCatalogItem[];onToggle:(id:string)=>void} |
+    {mode?:'selection';items:readonly ImageCatalogItem[];onToggle:(id:string)=>void;onRemove?:(id:string)=>void} |
     {mode:'members';items:readonly DatasetImageItem[];onRemove:(id:string)=>void;selectedIds?:readonly string[];onSelectionChange?:(ids:string[])=>void;cardWidth?:number;showAnnotations?:boolean}
 );
 function CatalogThumbnail({src,label}:{src:string|null;label:string}) {
@@ -47,8 +50,11 @@ function CatalogThumbnail({src,label}:{src:string|null;label:string}) {
 }
 export function ImageCatalog(props:ImageCatalogProps) {
     const [filter,setFilter]=useState<ImageCatalogFilter>({inclusion:'all',camera:null});
+    const [previewId,setPreviewId]=useState<string|null>(null);
     if(props.mode==='members')return <MemberImageCatalog {...props}/>;
     const {items,activeId,onNavigate,onToggle,pending,error,onFilterChange,navigation,actions,onIncludeAll,includeAllPending,includeAllDisabled}=props;
+    const preview=items.find(item=>item.id===previewId);
+    const remove=(item:ImageCatalogItem)=><RemoveImage item={item} disabled={pending} onRemove={props.onRemove??onToggle}/>;
     const change=(patch:Partial<ImageCatalogFilter>)=>{const next={...filter,...patch};setFilter(next);onFilterChange?.(next);};
     const included=items.filter(item=>item.included).length;
     const cameras=[...new Set(items.map(item=>item.camera))];
@@ -100,32 +106,43 @@ export function ImageCatalog(props:ImageCatalogProps) {
                 <h4>{group[0].groupLabel}</h4><div className="sdk-image-moment-grid">
                     {group.map(item=><article key={item.id} className={`sdk-image-card ${activeId===item.id?'active':''}`} data-image-id={item.id}>
                         <button className="sdk-image-thumbnail" aria-label={`Show ${item.label}`} aria-current={activeId===item.id?'true':undefined}
-                            disabled={pending||navigation?.pending} onClick={()=>onNavigate(item.id)}>
+                            disabled={pending||navigation?.pending} onClick={()=>item.fullImageUrl||item.rawFullImageUrl?setPreviewId(item.id):onNavigate(item.id)}>
                             <CatalogThumbnail src={item.thumbnailUrl} label={item.label}/>
                             <span className="sdk-image-camera">{item.camera}</span>
                         </button>
                         <div className="sdk-image-card-body"><strong>{item.label}</strong>{item.detail&&<small>{item.detail}</small>}
-                            <ImageSelectionToggle included={item.included} pending={item.pending} disabled={pending}
-                                error={item.error} label={`${item.included?'Exclude':'Include'} ${item.label}`} onToggle={()=>onToggle(item.id)}/>
+                            {item.included?remove(item):<ImageSelectionToggle included={false} pending={item.pending} disabled={pending}
+                                label={`Include ${item.label}`} onToggle={()=>onToggle(item.id)}/>}
+                            {item.error&&<span role="alert">{item.error}</span>}
                         </div>
                     </article>)}
                 </div>
             </section>)}
         </div>
+        {preview&&<ImagePreview label={preview.label} annotatedUrl={preview.fullImageUrl??preview.rawFullImageUrl} rawUrl={preview.rawFullImageUrl}
+            overlay={preview.fullOverlay} showAnnotations onClose={()=>setPreviewId(null)} actions={preview.included?remove(preview):<span role="status">Not included</span>}/>}
     </section>;
+}
+
+function RemoveImage({item,disabled,onRemove}:{item:{id:string;label:string;camera:string;pending?:boolean;removed?:boolean};disabled?:boolean;onRemove:(id:string)=>void}){
+    return <button type="button" className="sdk-remove-image" disabled={disabled||item.pending||item.removed} aria-busy={!!item.pending}
+        aria-label={item.removed?`${item.label} removed from training set (${item.camera})`:`Remove ${item.label} from training set (${item.camera})`} onClick={()=>onRemove(item.id)}>
+        {item.removed?'Removed':item.pending?'Saving…':'Remove'}</button>;
 }
 
 /** Membership and bulk action selection are controlled independently by the application. */
 function MemberImageCatalog({items,activeId,onNavigate,onRemove,pending,error,actions,selectedIds=[],onSelectionChange,cardWidth=176,showAnnotations=true}:Extract<ImageCatalogProps,{mode:'members'}>){
     const scroll=useRef<HTMLDivElement>(null);
-    const [preview,setPreview]=useState<DatasetImageItem|null>(null);
+    const [previewId,setPreviewId]=useState<string|null>(null);
+    const preview=items.find(item=>item.id===previewId);
     const [viewport,setViewport]=useState({width:400,height:600,top:0});
     const desiredWidth=Number.isFinite(cardWidth)?Math.max(112,Math.min(640,cardWidth)):176;
     const columns=Math.max(1,Math.floor((viewport.width+8)/(desiredWidth+8)));
     const [imageAspects,setImageAspects]=useState<Map<string,number>>(new Map());
     const [captionSizes,setCaptionSizes]=useState<{width:number;heights:Map<string,number>}>({width:0,heights:new Map()});
     const cellWidth=(viewport.width-8*(columns-1))/columns;
-    const imageHeightFor=(item:DatasetImageItem)=>Math.round(Math.max(1,cellWidth)/(imageAspects.get(item.thumbnailUrl??'')??(4/3)));
+    const thumbnailSource=(item:DatasetImageItem)=>item.thumbnailOverlay?item.rawThumbnailUrl:item.thumbnailUrl;
+    const imageHeightFor=(item:DatasetImageItem)=>Math.round(Math.max(1,cellWidth)/(imageAspects.get(thumbnailSource(item)??'')??(4/3)));
     const rows=Math.ceil(items.length/columns);
     const rowTops=[0];
     for(let row=0;row<rows;row++) {
@@ -199,9 +216,9 @@ function MemberImageCatalog({items,activeId,onNavigate,onRemove,pending,error,ac
         <div ref={scroll} tabIndex={0} aria-label="Training image gallery" className="sdk-image-catalog-scroll sdk-image-virtual-scroll" onLoadCapture={event=>{
             const img=event.target;if(!(img instanceof HTMLImageElement)||!img.naturalWidth||!img.naturalHeight)return;
             const id=img.closest<HTMLElement>('[data-image-id]')?.dataset.imageId;
-            const item=items.find(item=>item.id===id);if(!item?.thumbnailUrl)return;
+            const item=items.find(item=>item.id===id);const source=item&&thumbnailSource(item);if(!source)return;
             const ratio=img.naturalWidth/img.naturalHeight;
-            setImageAspects(previous=>previous.get(item.thumbnailUrl!)===ratio?previous:new Map(previous).set(item.thumbnailUrl!,ratio));
+            setImageAspects(previous=>previous.get(source)===ratio?previous:new Map(previous).set(source,ratio));
         }} onScroll={()=>{
             remember();setViewport(v=>({...v,top:scroll.current?.scrollTop??0}));
         }}>
@@ -212,13 +229,11 @@ function MemberImageCatalog({items,activeId,onNavigate,onRemove,pending,error,ac
                     className={`sdk-image-card ${activeId===item.id?'active':''}${item.removed?' sdk-image-removed':''}`} data-image-id={item.id} style={{height:'auto',maxWidth:'none'}}
                     aria-label={`${item.camera} · ${item.groupLabel}`}>
                     <button className="sdk-image-thumbnail" aria-label={`Show ${item.label}`} aria-current={activeId===item.id?'true':undefined}
-                        disabled={pending} style={{height:imageHeightFor(item)}} onClick={()=>item.fullImageUrl?setPreview(item):onNavigate(item.id)}>
-                        {item.rawThumbnailUrl?<AnnotationImage annotatedUrl={item.thumbnailUrl} rawUrl={item.rawThumbnailUrl} label={item.label} showAnnotations={showAnnotations}/>:<CatalogThumbnail src={item.thumbnailUrl} label={item.label}/>}
+                        disabled={pending} style={{height:imageHeightFor(item)}} onClick={()=>item.fullImageUrl||item.rawFullImageUrl||item.fullOverlay?setPreviewId(item.id):onNavigate(item.id)}>
+                        {item.rawThumbnailUrl||item.thumbnailOverlay?<AnnotationImage annotatedUrl={item.thumbnailUrl} rawUrl={item.rawThumbnailUrl} overlay={item.thumbnailOverlay} label={item.label} showAnnotations={showAnnotations}/>:<CatalogThumbnail src={item.thumbnailUrl} label={item.label}/>}
                         <span className="sdk-image-camera">{item.camera}</span>
                     </button>
-                    {item.removed?<span className="sdk-member-removed-label">Removed</span>:<ButtonSm text="×" buttonType="secondary btn-danger" className="sdk-member-remove"
-                        title={`Remove ${item.label} from training set`} disabled={pending||item.pending}
-                        ariaBusy={!!item.pending} onClick={()=>onRemove(item.id)}/>}
+                    <div className="sdk-card-remove"><RemoveImage item={item} disabled={pending} onRemove={onRemove}/></div>
                     <div className="sdk-image-card-body">
                         {onSelectionChange&&<label className="sdk-member-checkbox"><input type="checkbox" aria-label={`Select ${item.label}`} checked={selected.has(item.id)&&!item.removed}
                             disabled={pending||item.pending||item.removed} onChange={event=>select(item.id,event.currentTarget.checked,(event.nativeEvent as MouseEvent).shiftKey??false)}/><span>{item.camera}</span></label>}
@@ -231,6 +246,7 @@ function MemberImageCatalog({items,activeId,onNavigate,onRemove,pending,error,ac
                 </article>)}
             </div>
         </div>
-        {preview?.fullImageUrl&&<ImagePreview label={preview.label} annotatedUrl={preview.fullImageUrl} rawUrl={preview.rawFullImageUrl} showAnnotations={showAnnotations} onClose={()=>setPreview(null)}/>}
+        {preview&&<ImagePreview label={preview.label} annotatedUrl={preview.fullImageUrl??preview.rawFullImageUrl} rawUrl={preview.rawFullImageUrl} overlay={preview.fullOverlay}
+            showAnnotations={showAnnotations} actions={<RemoveImage item={preview} disabled={pending} onRemove={onRemove}/>} onClose={()=>setPreviewId(null)}/>}
     </section>;
 }

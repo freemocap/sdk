@@ -15,7 +15,19 @@ export interface PlaybackWorkspaceHandle {
     getPresentedFrame(): PresentedFrame | null;
     seekFrame(localFrameIndex:number): Promise<PresentedFrame | null>;
 }
+export interface FrameScoreBand {
+    edge:'top'|'bottom';
+    label:string;
+    description:string;
+    palette:'orange-green'|'red-blue';
+    /** Keyed by the source frame number in the recording timeline. */
+    scores:ReadonlyMap<number,number|null>;
+}
 export interface PlaybackPresentationProps {
+    frameScoreBands?:readonly FrameScoreBand[];
+    framePrefetch?:PlaybackFramePrefetch;
+    /** Scores in the selected recording's local slider order. Null means unscored. */
+    frameScores?:readonly (number|null)[];
     navigationGroups?:readonly PlaybackNavigationGroup[];
     renderImageControls?: (context:ImageControlContext)=>ReactNode;
     activeVideoId?:string;
@@ -36,6 +48,12 @@ export interface TargetCropRequest extends PresentedFrame {
 export type TargetCropProvider = (request:TargetCropRequest)=>TargetCropBounds|null;
 
 export interface PresentedImage extends PresentedFrame {readonly videoId:string;readonly filename:string}
+/** Prioritized local ordinals, resolved to exact per-camera original images. */
+export interface PlaybackFramePrefetch {
+    revision:string;
+    localFrameIndices:readonly number[];
+    getImageUrl:(frame:Omit<PresentedImage,'presentationEpoch'>)=>string|null;
+}
 export interface ImageControlContext {
     readonly videoId:string;
     readonly filename:string;

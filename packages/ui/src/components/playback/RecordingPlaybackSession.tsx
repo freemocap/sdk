@@ -19,7 +19,7 @@ interface Props extends PlaybackPresentationProps {recording: RecordingSelection
     pointCloud?: import('../viewport3d/point-cloud-format').PointCloudPlayback;
     availableSources: PlaybackBundle['videos']['sources'] | null; selectedSource: string | null;
     setSelectedSource: (source: string) => void}
-const RecordingPlaybackSession: React.FC<Props> = ({recording, videos, availableSources, selectedSource, setSelectedSource, showTimingNotice, pointCloud, controlsRef, onPresentedFrame, getTargetCrop, renderImageControls, activeVideoId, navigationGroups}) => {
+const RecordingPlaybackSession: React.FC<Props> = ({recording, videos, availableSources, selectedSource, setSelectedSource, showTimingNotice, pointCloud, controlsRef, onPresentedFrame, getTargetCrop, renderImageControls, activeVideoId, navigationGroups, frameScores, frameScoreBands, framePrefetch}) => {
     const {t} = useTranslation();
     const {bundle, reloadManifest} = usePlaybackResources();
     const [settings, setSettings] = useState<CameraSettings>({columns: null, show3dView: true, layoutDirection: 'horizontal'});
@@ -40,7 +40,7 @@ const RecordingPlaybackSession: React.FC<Props> = ({recording, videos, available
     }, []);
     const playbackReady = !settings.show3dView || !bundle?.manifest || readyManifest === bundle.manifest;
     const controller = usePlaybackController({playbackReady, bundle, reloadManifest, videos,
-        recordingId: activeRecordingName, recordingParentDirectory: activeRecordingBaseDirectory, onPresentedFrame, getTargetCrop});
+        recordingId: activeRecordingName, recordingParentDirectory: activeRecordingBaseDirectory, onPresentedFrame, getTargetCrop, framePrefetch});
     useImperativeHandle(controlsRef,()=>({pause:controller.pause,getPresentedFrame:controller.getPresentedFrame,seekFrame:controller.seekPresentedFrame}),[controller.pause,controller.getPresentedFrame,controller.seekPresentedFrame]);
     return (
         <div className="playback-mode-main-container flex flex-col flex-1 min-h-0 pos-rel">
@@ -137,7 +137,7 @@ const RecordingPlaybackSession: React.FC<Props> = ({recording, videos, available
 
                         {controller.error && <p role="alert" className="text-error">{controller.error}</p>}
                         <PlaybackControls
-                            navigationGroups={navigationGroups}
+                            navigationGroups={navigationGroups} frameScores={frameScores} frameScoreBands={frameScoreBands} sourceFrames={controller.sourceFrames}
                             showTimingNotice={showTimingNotice ?? (recording !== null && videos.length > 0)}
                             playbackReady={playbackReady}
                             isPlaying={controller.isPlaying}

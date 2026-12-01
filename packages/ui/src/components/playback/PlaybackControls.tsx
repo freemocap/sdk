@@ -1,4 +1,5 @@
-import type {PlaybackNavigationGroup} from '../../playback-presentation';
+import type {FrameScoreBand,PlaybackNavigationGroup} from '../../playback-presentation';
+import AnchoredInfo from '../ui-components/AnchoredInfo';
 import TooltipSurface from '@/components/ui-components/TooltipSurface';
 import {DisplayFramerate} from './DisplayFramerate';
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -12,8 +13,12 @@ import { useDismissibleTooltip } from "@/hooks/useDismissibleTooltip";
 import SubactionHeader from "@/components/ui-components/SubactionHeader";
 import ToggleComponent from "@/components/ui-components/ToggleComponent";
 import {CachedTimeline} from './CachedTimeline';
+import {FrameScoreRail,frameScore} from './FrameScoreRail';
 
 interface PlaybackControlsProps {
+    frameScoreBands?:readonly FrameScoreBand[];
+    sourceFrames?:readonly number[];
+    frameScores?:readonly (number|null)[];
     navigationGroups?:readonly PlaybackNavigationGroup[];
     showTimingNotice?: boolean;
     playbackReady?: boolean;
@@ -62,6 +67,7 @@ function formatTimestamp(seconds: number, fps: number, format: "seconds" | "time
 }
 
 export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
+    frameScores,frameScoreBands,sourceFrames,
     navigationGroups,
     showTimingNotice = true,
     playbackReady = true,
@@ -92,6 +98,15 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
     onSourceChange,
 }) => {
     const { t } = useTranslation();
+    const bands=useMemo(()=>frameScoreBands?.map(band=>({...band,
+        values:sourceFrames?.map(frame=>band.scores.get(frame)??null)??[]
+    })),[frameScoreBands,sourceFrames]);
+    const valueLabel=(values:readonly (number|null)[])=>{
+        const value=frameScore(values,totalFrames,seekFrame);
+        return value===null?'Unscored':value.toFixed(2);
+    };
+    const score=frameScores&&frameScore(frameScores,totalFrames,seekFrame);
+    const scoreText=score==null?'Unscored':`Score ${score.toFixed(2)}`;
 
     const [settingsOpen, setSettingsOpen] = useState(false);
     const settingsButtonRef = useRef<HTMLButtonElement>(null);
@@ -157,6 +172,13 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
         return () => document.removeEventListener("mousedown", handleClick);
     }, [settingsOpen, speedDropdownOpen]);
 
+    const compactNavigation=(navigationGroups?.length??0)>=3;
+                const navigationRows=navigationGroups?.map(group=><div key={group.id} className="playback-navigation-group" role="group" aria-label={group.label} aria-busy={group.pending}>
+                    <span>{group.label}<small hidden={compactNavigation}>{group.count!==undefined?`${group.count} frames`:'\u00a0'}</small></span>
+                    <button type="button" aria-label={`Previous ${group.itemLabel??group.label.toLowerCase()}`} disabled={!playbackReady||group.pending||!group.previous} title={compactNavigation?'Previous '+(group.itemLabel??group.label.toLowerCase()):undefined} onClick={group.previous}>{compactNavigation?'‹':'Previous'}</button>
+                    <button type="button" aria-label={`Next ${group.itemLabel??group.label.toLowerCase()}`} disabled={!playbackReady||group.pending||!group.next} title={compactNavigation?'Next '+(group.itemLabel??group.label.toLowerCase()):undefined} onClick={group.next}>{compactNavigation?'›':'Next'}</button>
+                    {compactNavigation?<AnchoredInfo title={group.label} text={[group.count!==undefined?group.count+' frames':'',group.detail].filter(Boolean).join(' · ')}/>:<small className="playback-navigation-detail" role="status">{group.detail}</small>}
+                </div>);
     const validSources = availableSources && selectedSource && onSourceChange
         ? Object.entries(availableSources).filter(([, s]) => s.available && s.valid).map(([key]) => key)
         : [];
@@ -164,23 +186,23 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
     return (
         <div className="playback-controls bg-dark br-2 flex flex-row flex-wrap row-reverse justify-center gap-2 p-2 m-1 mt-0">
             {/* Timeline Scrubber */}
-            <div className="playback-timeline-scrubber flex flex-row items-center">
+            <div className="playback-timeline-scrubber flex flex-row items-center" data-has-scores={!!bands?.length||frameScores!==undefined}>
                 <div className="playback-timeline-track flex-1 bg-middark relative"
-                    title="Green: video buffered by the browser.">
+                    style={{"--progress-percent": `${totalFrames > 1 ? (seekFrame / (totalFrames - 1)) * 100 : 0}%`} as React.CSSProperties}
+                    title="Violet marks buffered video on the center stripe.">
                     <CachedTimeline totalFrames={totalFrames} getCachedFrames={getCachedFrames}/>
+                    {bands?.map(band=><FrameScoreRail key={band.edge} scores={band.values} total={totalFrames} palette={band.palette} edge={band.edge}/>)}
+                    {!bands&&frameScores&&<FrameScoreRail scores={frameScores} total={totalFrames}/>}
                     <input
                         type="range"
+                        aria-label="Playback frame"
+                        aria-valuetext={bands?`Frame ${seekFrame}, ${bands.map(b=>b.label+' '+valueLabel(b.values)).join(', ')}`:frameScores?`Frame ${seekFrame}, ${scoreText}`:undefined}
                         dir="ltr"
                         className="playback-timeline-input"
                         min={0}
                         max={Math.max(totalFrames - 1, 1)}
                         step={1}
                         value={seekFrame}
-                        style={
-                            {
-                                "--progress-percent": `${totalFrames > 1 ? (seekFrame / (totalFrames - 1)) * 100 : 0}%`,
-                            } as React.CSSProperties
-                        }
                         onChange={(e) => onSeekDrag(Number(e.target.value))}
                         onPointerUp={(e) => onSeekCommit(Number(e.currentTarget.value))}
                     />
@@ -203,9 +225,21 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
                         {formatTimestamp(duration, fps, settings.timestampFormat)}
                     </span>
                 </div>
+                {bands&&<div className="playback-score-legend" aria-label="Timeline legend">
+                    {(['top','middle','bottom'] as const).map(position=>{
+                        if(position==='middle')return <span key={position}><i className="playback-buffer-swatch"/>Buffered video</span>;
+                        const band=bands.find(item=>item.edge===position);
+                        return band&&<span key={position} title={band.description}><strong>{band.label}</strong> {valueLabel(band.values)} · Low <i data-palette={band.palette}/> High</span>;
+                    })}
+                    <span><b/> Unscored</span>
+                </div>}
+                {!bands&&frameScores&&<div className="playback-score-legend">
+                    <span>{scoreText}</span><span>Low <i/> High</span><span><b/> Unscored</span>
+                </div>}
             </div>
 
             {/* Transport Controls Row */}
+            {compactNavigation&&<nav className="playback-navigation-strip" aria-label="Frame navigation">{navigationRows}</nav>}
             <div className="flex items-center justify-center controls-group-section gap-2 flex-wrap">
                 {/* Loop & Speed Group */}
                 <div className="playback-controls-group-loop-speed flex bg-middark br-2 flex-row p-1 gap-1">
@@ -310,12 +344,7 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
                     />
                 </div>
 
-                {navigationGroups?.map(group=><div key={group.id} className="playback-navigation-group" role="group" aria-label={group.label} aria-busy={group.pending}>
-                    <span>{group.label}<small>{group.count===0?'No included frames':group.count!==undefined?`${group.count} frames`:''}</small></span>
-                    <button type="button" aria-label={`Previous ${group.itemLabel??group.label.toLowerCase()}`} disabled={!playbackReady||group.pending||!group.previous} onClick={group.previous}>Previous</button>
-                    <button type="button" aria-label={`Next ${group.itemLabel??group.label.toLowerCase()}`} disabled={!playbackReady||group.pending||!group.next} onClick={group.next}>Next</button>
-                    {group.detail&&<small role="status">{group.detail}</small>}
-                </div>)}
+                {!compactNavigation&&navigationRows}
                 {/* Recording media source */}
                 {validSources.length >= 2 && selectedSource && onSourceChange && (
                     <div className="playback-source-switch flex bg-middark br-2 flex-row p-1 gap-1" role="group" aria-label="Video source">

@@ -51,7 +51,19 @@ export class VideoPresentation {
         const candidates = [...groups[0].keys()].filter(index => (target === undefined || index === target) && groups.every(group => group.has(index)));
         if (!candidates.length) return false;
         const index = Math.max(...candidates);
-        const destinations = [...this.canvases].map(([id, canvas]) => ({id, canvas, frame: this.frames.get(id)!.get(index)!, context: canvas.getContext('2d', {alpha: false})}));
+        this.drawGroup(index,id=>this.frames.get(id)!.get(index)!);
+        for (const group of groups) for (const [key, frame] of group) if (key <= index) {frame.image.close(); group.delete(key);}
+        return true;
+    }
+    /** Borrow a fully decoded, matched camera group. The prefetch cache owns its lifetime. */
+    commitPrepared(index:number,images:ReadonlyMap<string,ImageBitmap>):boolean {
+        if(this.closed||!this.canvases.size||images.size!==this.canvases.size||
+            [...this.canvases.keys()].some(id=>!images.has(id)))return false;
+        this.drawGroup(index,id=>({image:images.get(id)!,time:index/this.fps}));
+        return true;
+    }
+    private drawGroup(index:number,read:(id:string)=>{image:ImageBitmap;time:number}):void {
+        const destinations = [...this.canvases].map(([id, canvas]) => ({id, canvas, frame:read(id), context: canvas.getContext('2d', {alpha: false})}));
         if (destinations.some(item => !item.context)) throw new Error('Video presentation canvas is unavailable');
         for (const {id, canvas, context, frame} of destinations) {
             if (canvas.width !== frame.image.width) canvas.width = frame.image.width;
@@ -63,8 +75,6 @@ export class VideoPresentation {
             canvas.dataset.presentedMediaTime = String(frame.time);
         }
         this.index = index; this.time = destinations[0].frame.time;
-        for (const group of groups) for (const [key, frame] of group) if (key <= index) {frame.image.close(); group.delete(key);}
-        return true;
     }
     private drawCrop(id:string,image:ImageBitmap|HTMLCanvasElement,index:number,time:number):void {
         const canvas=this.crops?.canvases.get(id),context=canvas?.getContext('2d',{alpha:false});

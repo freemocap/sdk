@@ -10,6 +10,7 @@ export {ServerConnectionStatus, type ServerConnectionStatusProps} from './connec
 export {default as ButtonSm, type ButtonSmProps} from './components/ui-components/ButtonSm';
 export {NumberField, ControlSection, Legend, type NumberFieldProps, type ControlSectionProps, type LegendProps, type LegendItem} from './controls/Controls';
 export {PipelinePanel, PipelineSetting} from './pipeline/PipelinePanel';
+export {OperationRow,type OperationRowProps} from './pipeline/OperationRow';
 export type {PipelinePanelProps, PipelineStagePresentation, PipelineGraph} from './pipeline/model';
 export {SidebarProcessingAction, type SidebarProcessingActionProps} from './controls/SidebarProcessingAction';
 export {PipelineDialog, PipelineDialog as PipelineWindow} from './pipeline/PipelineDialog';
@@ -23,7 +24,7 @@ export {default as ValueSelector} from './components/ui-components/ValueSelector
 
 export {SettingFilePath, type SettingFilePathProps} from './pipeline/settings/setting-file-path';
 
-export type {PresentedFrame, PlaybackWorkspaceHandle, PlaybackPresentationProps, TargetCropBounds, TargetCropRequest, TargetCropProvider, PresentedImage, ImageControlContext, PlaybackNavigationGroup} from './playback-presentation';
+export type {PresentedFrame, PlaybackWorkspaceHandle, PlaybackPresentationProps, FrameScoreBand, PlaybackFramePrefetch, TargetCropBounds, TargetCropRequest, TargetCropProvider, PresentedImage, ImageControlContext, PlaybackNavigationGroup} from './playback-presentation';
 
 export {ImageCatalog,ImageSelectionToggle,type ImageCatalogProps,type ImageCatalogItem,type DatasetImageItem,type ImageCatalogFilter,type ImageCatalogNavigation,type ImageSelectionToggleProps} from './browser/ImageCatalog';
 export {MetricSeriesChart,type MetricSeriesChartProps} from './charts/MetricSeriesChart';
@@ -31,3 +32,10 @@ export {SamplePreviewGrid,type SamplePreviewGridProps} from './charts/SamplePrev
 export {SphericalCoverageViewer,type SphericalCoverageViewerProps} from './coverage/SphericalCoverageViewer';
 
 export {AnnotationImage,ImagePreview} from './browser/ImagePreview';
+export {ImageVectorOverlay} from './browser/ImageVectorOverlay';
+export {clientToImagePixel,imagePixelToClient,updateVectorOverlay,type ImageVectorOverlay as ImageVectorFrame,type ImageVectorLayer} from './browser/image-vector-overlay';
+
+export {ResultSummary,StatisticsTable,formatStatistic,type ResultSummaryProps,type SummaryFact,type StatisticsColumn,type StatisticsRow} from './workspace/ResultSummary';
+
+export type {PlaybackEditing,ScenePose,SceneRay,MeshBuffers} from './playback-editing';
+export {ViewportLayerToggle,type ViewportLayerToggleProps} from './components/viewport3d/scene/ViewportLayerToggle';

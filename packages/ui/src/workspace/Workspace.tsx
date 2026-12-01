@@ -1,17 +1,30 @@
 import {useId,type ReactNode} from 'react';
 import AnchoredInfo from '../components/ui-components/AnchoredInfo';
 
-export interface WorkspaceTab {id:string;label:string;panelId:string}
+export interface WorkspaceTab {id:string;label:string;panelId:string;
+    icon?:ReactNode;
+    /** Caller owns live job and connection state; omit for inactive tabs. */
+    activity?:'active'|'stale'|'disconnected';
+    activityLabel?:string;
+}
 /** Controlled tabs; the application owns panel lifetimes and persistence. */
 export function WorkspaceTabs({tabs,value,onChange,label='Workspace views'}:{tabs:readonly WorkspaceTab[];value:string;onChange:(id:string)=>void;label?:string}) {
     const prefix=useId();
     return <nav className="sdk-workspace-tabs" role="tablist" aria-label={label}>{tabs.map((tab,index)=><button key={tab.id}
         id={`${prefix}-${tab.id}`} type="button" role="tab" aria-selected={value===tab.id} aria-controls={tab.panelId}
+        data-activity={tab.activity} aria-description={tab.activityLabel} title={tab.activityLabel}
         tabIndex={value===tab.id?0:-1} onClick={()=>onChange(tab.id)} onKeyDown={event=>{
             const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:event.key==='ArrowRight'?(index+1)%tabs.length:event.key==='ArrowLeft'?(index+tabs.length-1)%tabs.length:null;
             if(next===null)return;event.preventDefault();onChange(tabs[next].id);
             const buttons=event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role=tab]');buttons?.[next].focus();
-        }}>{tab.label}</button>)}</nav>;
+        }}>{tab.activity==='active'&&<svg className="sdk-tab-orbit" aria-hidden="true" focusable="false">
+            <rect width="100%" height="100%" rx="5" fill="none" stroke="currentColor" strokeOpacity=".65" strokeWidth="2"/>
+            <g fill="none" stroke="currentColor" strokeLinecap="round">
+                {[[95,0.8],[66,1.1],[43,1.5],[28,2],[18,2.6],[11,3.3],[6,4.1],[2.5,5]].map(([length,width])=>
+                    <rect key={length} pathLength="100" width="100%" height="100%" rx="5"
+                        strokeDasharray={`${length} ${100-length}`} strokeWidth={width}/>)}
+            </g>
+        </svg>}{tab.icon&&<span className="sdk-workspace-tab-icon" aria-hidden="true">{tab.icon}</span>}<span className="sdk-workspace-tab-label">{tab.label}</span></button>)}</nav>;
 }
 
 /** Persistent command area; product-specific fields and actions remain caller-owned. */

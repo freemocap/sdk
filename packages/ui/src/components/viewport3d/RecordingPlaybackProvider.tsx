@@ -1,4 +1,6 @@
-import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
+import {useContext,useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
+import {PlaybackEditingContext} from '../../playback-editing';
+import {hiddenRecordedModels} from './recorded-model-visibility';
 import {usePlaybackResources} from '@/playback-resources';
 import {KeypointsSourceProvider, type KeypointsSource, type KeypointsFrame, type KeypointsCallback, type ModelsCallback, type ModelFramesCallback} from './KeypointsSourceContext';
 import type {ModelDefinition} from '@freemocap/client';
@@ -26,6 +28,11 @@ export function RecordingPlaybackProvider({recordingId, recordingParentDirectory
     const frameSubscribers = useRef(new Set<ModelFramesCallback>());
     const pointSubscribers = useRef(new Set<KeypointsCallback>());
     const run = manifest?.runs.find(item => item.run_id === runId);
+    const editing=useContext(PlaybackEditingContext);
+    const visibilityKey=JSON.stringify([...(editing?.hiddenModelSources??[])].sort());
+    const hiddenModels=useMemo(()=>hiddenRecordedModels(run?.model_sources??{},JSON.parse(visibilityKey)),[run,visibilityKey]);
+    const hiddenRef=useRef(hiddenModels);
+    hiddenRef.current=hiddenModels;
     const clock = run?.timelines.find(item => item.sensor_group === group && item.source === `timing:${group}`);
     const groups = useMemo(() => [...new Set(run?.channels.map(channel => channel.sensor_group) ?? [])], [run]);
     const {resourceUrl: baseUrl} = usePlaybackResources();
@@ -99,6 +106,7 @@ export function RecordingPlaybackProvider({recordingId, recordingParentDirectory
         }
         let raf = 0;
         let emittedTime = NaN;
+        let lastHidden=hiddenRef.current;
         let ready = false;
         const warnedLayers = new Set<string>();
         const sample = <T,>(layer: string, time: number, read: () => T, empty: T): T => {
@@ -119,9 +127,12 @@ export function RecordingPlaybackProvider({recordingId, recordingParentDirectory
                     frameSubscribers.current.forEach(callback => callback([]));
                     pointSubscribers.current.forEach(callback => callback({pointNames: [], interleaved: new Float32Array()}));
                 }
-            } else if (time !== emittedTime) {
-                    state.current.frames = modelReaders.flatMap((read, index) => sample(`model:${run.models[index].model_id}`, time,
-                        () => [read(time)], []));
+            } else if (time !== emittedTime || lastHidden !== hiddenRef.current) {
+                    lastHidden=hiddenRef.current;
+                    state.current.frames = modelReaders.flatMap((read, index) => {
+                        const id=run.models[index].model_id;
+                        return lastHidden.has(id)?[]:sample(`model:${id}`,time,()=>[read(time)],[]);
+                    });
                     const points = sample('original keypoints', time, () => pointReader(time), null);
                     state.current.points = points ? {pointNames: points.names, interleaved: points.data} : null;
                     frameSubscribers.current.forEach(callback => callback(state.current.frames));

@@ -1,5 +1,6 @@
 import {RefObject, useEffect, useRef} from "react";
 import type CameraControlsImpl from "camera-controls";
+import {EditableScene} from "./EditableScene";
 import {useFrame, useThree} from "@react-three/fiber";
 import {Vector2} from "three";
 import {EffectComposer} from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -102,6 +103,7 @@ export function ThreeJsScene({ cameraControlsRef }: ThreeJsSceneProps) {
     const { visibility } = useViewportState();
     return (
         <>
+            <EditableScene/>
             <DataInvalidator />
             {/* Dev-only: queues a microtask + perf.now() every rendered frame.
                 Gated out of production so it adds zero per-frame overhead. */}

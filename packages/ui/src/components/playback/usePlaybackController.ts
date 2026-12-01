@@ -1,8 +1,9 @@
-import type {PresentedFrame, PresentedImage, TargetCropProvider} from '../../playback-presentation';
+import type {PlaybackFramePrefetch,PresentedFrame, PresentedImage, TargetCropProvider} from '../../playback-presentation';
+import {PausedFrameCache,type FrameTarget} from '@/services/recording/paused-frame-cache';
 import {VideoPresentation} from '@/services/recording/video-presentation';
 import {BrowserVideo, type VideoEntry} from '@/services/recording/browser-video';
 import {videoFrameSeekTime, waitForSharedPresentation} from '@/services/recording/presentation-barrier';
-import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {PlaybackSettings} from './SyncedVideoPlayer';
 import {PlaybackLabel} from '@/services/recording/playback-label';
 import type {PlaybackRun, PlaybackMedia} from '@/services/recording/playback-data';
@@ -15,10 +16,11 @@ interface UsePlaybackControllerArgs {
     onFrameChange?: (frame: number) => void;
     onPresentedFrame?: (frame:PresentedFrame|null)=>void;
     getTargetCrop?: TargetCropProvider;
+    framePrefetch?:PlaybackFramePrefetch;
     playbackReady?: boolean;
 }
 
-export function usePlaybackController({videos, recordingId, recordingParentDirectory, bundle, reloadManifest, onFrameChange, onPresentedFrame, getTargetCrop, playbackReady = true}: UsePlaybackControllerArgs) {
+export function usePlaybackController({videos, recordingId, recordingParentDirectory, bundle, reloadManifest, onFrameChange, onPresentedFrame, getTargetCrop, framePrefetch, playbackReady = true}: UsePlaybackControllerArgs) {
     const [media, setMedia] = useState<PlaybackMedia[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [isPlaying, setIsPlaying] = useState(false);
@@ -56,6 +58,32 @@ export function usePlaybackController({videos, recordingId, recordingParentDirec
     const videoKey = JSON.stringify(videos);
     const identityKey=JSON.stringify([recordingId,recordingParentDirectory,videoKey]);
     const identityRef=useRef(identityKey);identityRef.current=identityKey;
+    const decoded=useMemo(()=>new PausedFrameCache(),[identityKey,media,framePrefetch?.revision,bundle?.manifest?.revision]);
+    const preparedDisplay=useRef(false);
+    const mediaRef=useRef(media);mediaRef.current=media;
+    useLayoutEffect(()=>()=>decoded.clear(),[decoded]);
+    useLayoutEffect(()=>{
+        const targets:FrameTarget[]=[];
+        if(framePrefetch&&recordingId&&source&&!isPlaying&&videosReady===videos.length&&videos.length){
+            for(const index of new Set(framePrefetch.localFrameIndices)){
+                if(!Number.isSafeInteger(index)||index<0||index>=totalFrames)continue;
+                const images:FrameTarget['images'][number][]=[];
+                for(const video of videos){
+                    const timeline=media.find(m=>m.video_source===source[0]&&m.video_filename===video.filename)?.timeline;
+                    const number=timeline?.frame_numbers[index],time=timeline?.timestamps_s[index];
+                    if(number===undefined||!Number.isSafeInteger(number)||time===undefined||!Number.isFinite(time))break;
+                    const url=framePrefetch.getImageUrl({recording:{id:recordingId,parentDirectory:recordingParentDirectory??undefined},
+                        mediaSource:source[0],localFrameIndex:index,sourceFrameNumber:number,timestampSeconds:time,
+                        videoId:video.videoId,filename:video.filename});
+                    if(!url)break;
+                    images.push({id:video.videoId,url});
+                }
+                if(images.length===videos.length)targets.push({index,images});
+                if(targets.length===6)break;
+            }
+        }
+        decoded.update(targets);
+    },[decoded,framePrefetch,recordingId,recordingParentDirectory,source?.[0],videoKey,media,totalFrames,isPlaying,videosReady]);
     const getPresentedFrame=useCallback(():PresentedFrame|null=>{
         const shown=presentation.current;
         const index=shown?.index;
@@ -69,11 +97,11 @@ export function usePlaybackController({videos, recordingId, recordingParentDirec
     const getPresentedImage=useCallback((videoId:string):PresentedImage|null=>{
         const frame=getPresentedFrame();if(!frame)return null;
         const video=videosRef.current.find(entry=>entry.videoId===videoId);
-        const timeline=bundle?.media.find(item=>item.video_source===frame.mediaSource && item.video_filename===video?.filename)?.timeline;
+        const timeline=media.find(item=>item.video_source===frame.mediaSource && item.video_filename===video?.filename)?.timeline;
         const sourceFrameNumber=timeline?.frame_numbers[frame.localFrameIndex],timestampSeconds=timeline?.timestamps_s[frame.localFrameIndex];
         if(!video || !Number.isSafeInteger(sourceFrameNumber) || !Number.isFinite(timestampSeconds))return null;
         return Object.freeze({...frame,videoId,filename:video.filename,sourceFrameNumber:sourceFrameNumber!,timestampSeconds:timestampSeconds!});
-    },[getPresentedFrame,bundle]);
+    },[getPresentedFrame,media]);
     const emitPresented=useCallback(()=>{
         const frame=getPresentedFrame(),previous=publishedFrame.current;
         if(frame?.presentationEpoch===previous?.presentationEpoch && frame?.localFrameIndex===previous?.localFrameIndex)return;
@@ -95,6 +123,7 @@ export function usePlaybackController({videos, recordingId, recordingParentDirec
     useEffect(() => {
         setIsPlaying(false); setVideosReady(0); setError(null); setErroredVideos(new Set());
         seeking.current = false; ++seekGeneration.current;
+        preparedDisplay.current=false;
         pendingPresentation.current = currentFrameRef.current;
         setRequestedFrame(currentFrameRef.current);
         if (!totalFrames || !videosRef.current.length) return;
@@ -106,7 +135,7 @@ export function usePlaybackController({videos, recordingId, recordingParentDirec
             bounds:(id,index,imageWidth,imageHeight,presentationEpoch)=>{
                 if(presentationIdentity.current!==identityRef.current || !recordingId || !source)return null;
                 const video=videosRef.current.find(entry=>entry.videoId===id);
-                const timeline=bundle?.media.find(item=>item.video_source===source[0] && item.video_filename===video?.filename)?.timeline;
+                const timeline=mediaRef.current.find(item=>item.video_source===source[0] && item.video_filename===video?.filename)?.timeline;
                 const sourceFrameNumber=timeline?.frame_numbers[index],timestampSeconds=timeline?.timestamps_s[index];
                 if(!video || !Number.isSafeInteger(sourceFrameNumber) || !Number.isFinite(timestampSeconds))return null;
                 return cropProvider.current?.({recording:{id:recordingId,parentDirectory:recordingParentDirectory??undefined},
@@ -139,19 +168,30 @@ export function usePlaybackController({videos, recordingId, recordingParentDirec
         return () => {active = false; opened.forEach(player => player.close()); players.current = []; presented.close(); if (presentation.current === presented) {presentation.current = null;presentationIdentity.current=null;invalidatePresentation();}};
     }, [videoKey, totalFrames, duration, fps, recordingId, recordingParentDirectory, elementRevision, fail]);
 
-    const seek = useCallback(async (frame: number): Promise<boolean> => {
+    const seek = useCallback(async (frame: number,allowPrepared=true): Promise<boolean> => {
         const generation = ++seekGeneration.current;
         seeking.current = true;
         presentation.current?.reset();
-        publishedFrame.current=null;onPresentedFrameRef.current?.(null);
         setIsPlaying(false);
         const target = Math.max(0, Math.min(Math.round(frame), totalFrames - 1));
         pendingPresentation.current = target;
         setRequestedFrame(target);
         const current = players.current;
+        preparedDisplay.current=false;
         current.forEach(player => player.element.pause());
         const isCurrent = (): boolean => players.current === current && generation === seekGeneration.current;
         try {
+            const images=allowPrepared&&decoded.get(target);
+            if(images&&current.length===videosRef.current.length&&current.every((player,i)=>{
+                const image=images.get(videosRef.current[i].videoId);
+                return image?.width===player.element.videoWidth&&image?.height===player.element.videoHeight;
+            })&&presentation.current?.commitPrepared(target,images)){
+                preparedDisplay.current=true;
+                pendingPresentation.current=null;currentFrameRef.current=target;
+                setCurrentFrame(target);onFrameChangeRef.current?.(target);
+                return true;
+            }
+            publishedFrame.current=null;onPresentedFrameRef.current?.(null);
             if (!current.length || current.length !== videosRef.current.length) return false;
             await Promise.all(current.map(player => player.seek(videoFrameSeekTime(target, fps))));
             if (!await waitForSharedPresentation(() => current.map(player => player.presentedTime), target, fps, isCurrent)) return false;
@@ -166,7 +206,7 @@ export function usePlaybackController({videos, recordingId, recordingParentDirec
             if (isCurrent()) fail(failure instanceof Error ? failure : new Error(String(failure)));
             return false;
         } finally {if (isCurrent()) {seeking.current = false;emitPresentedRef.current();}}
-    }, [fps, totalFrames, fail]);
+    }, [fps, totalFrames, fail,decoded]);
 
     useEffect(() => {
         const current = players.current;
@@ -187,7 +227,7 @@ export function usePlaybackController({videos, recordingId, recordingParentDirec
         let lastPresentedFrame = -1;
         const tick = (now: number): void => {
             const shown = presentation.current;
-            if (!seeking.current) shown?.commit(pendingPresentation.current ?? undefined);
+            if (!seeking.current&&!preparedDisplay.current) shown?.commit(pendingPresentation.current ?? undefined);
             const time = shown?.time;
             const frame = shown?.index;
             if (time === null || time === undefined || frame === null || frame === undefined || seeking.current ||
@@ -213,7 +253,7 @@ export function usePlaybackController({videos, recordingId, recordingParentDirec
             if (!isPlaying || now - lastUi >= 100) {setCurrentFrame(frame); lastUi = now;}
             handle = requestAnimationFrame(tick);
         };
-        const ended = (): void => {void seek(isLooping ? 0 : totalFrames - 1).then(ready => {if (ready && isLooping) setIsPlaying(true);});};
+        const ended = (): void => {void seek(isLooping ? 0 : totalFrames - 1,false).then(ready => {if (ready && isLooping) setIsPlaying(true);});};
         leaderElement.addEventListener('ended', ended);
         handle = requestAnimationFrame(tick);
         return () => {cancelAnimationFrame(handle); leaderElement.removeEventListener('ended', ended);};
@@ -263,9 +303,9 @@ export function usePlaybackController({videos, recordingId, recordingParentDirec
     const handlePlayPause = useCallback((): void => {
         if (!playbackReady) return;
         if (isPlaying) setRequestedFrame(currentFrameRef.current);
-        else if (currentFrameRef.current >= totalFrames - 1 || seeking.current || pendingPresentation.current !== null) {
+        else if (preparedDisplay.current || currentFrameRef.current >= totalFrames - 1 || seeking.current || pendingPresentation.current !== null) {
             const target = currentFrameRef.current >= totalFrames - 1 ? 0 : pendingPresentation.current ?? currentFrameRef.current;
-            void seek(target).then(ready => {if (ready) setIsPlaying(true);}); return;
+            void seek(target,false).then(ready => {if (ready) setIsPlaying(true);}); return;
         }
         setIsPlaying(value => !value);
     }, [isPlaying, totalFrames, seek, playbackReady]);
@@ -287,7 +327,7 @@ export function usePlaybackController({videos, recordingId, recordingParentDirec
         pause,getPresentedFrame,getPresentedImage,seekPresentedFrame,invalidatePresentation,
         manifest: bundle?.manifest ?? null, setPlaybackRun, reloadManifest, error, getRecordingTime, getCachedFrames, getDisplayFps,
         seekFrame: isPlaying ? currentFrame : requestedFrame,
-        isPlaying, currentFrame, totalFrames, duration, playbackRate, fps, currentTime: currentFrame / fps, settings,
+        sourceFrames:leader?.timeline.frame_numbers, isPlaying, currentFrame, totalFrames, duration, playbackRate, fps, currentTime: currentFrame / fps, settings,
         isLooping, videosReady, allReady: videosReady > 0 && videosReady + erroredVideos.size === videos.length,
         erroredVideos, setSettings, handlePlayPause, isSeeking: false,
         handleSeekDrag: seek, handleSeekCommit: seek,

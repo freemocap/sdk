@@ -22,6 +22,7 @@ import { workerDataStore } from "./WorkerDataStore";
 import { WorkerDataProvider, WorkerVisibilitySync } from "./WorkerDataContext";
 import { KeypointsSourceProvider } from "./KeypointsSourceContext";
 import { ViewportStateProvider, useViewportState } from "./scene/ViewportStateContext";
+import {editableScene} from "./EditableScene";
 import { ThreeJsScene } from "./ThreeJsScene";
 import { fitCameraToPoints } from "./scene/SceneCamera";
 import {ViewportFrameReceiver} from './viewport-frame-transfer';
@@ -46,6 +47,19 @@ Object3D.DEFAULT_UP.set(0, 0, 1);
 // monkey-patch them so the worker-side canvas behaves like a regular element.
 // ---------------------------------------------------------------------------
 
+let focusControls:CameraControlsImpl|null=null;
+let pendingFocus:{center:number[];from:number[];radius:number}|null=null;
+function applyFocus(){
+    if(!pendingFocus||!focusControls)return;
+    const {center,from,radius}=pendingFocus;
+    const target=new THREE.Vector3().fromArray(center);
+    const direction=new THREE.Vector3().fromArray(from).sub(target).normalize();
+    const camera=focusControls.camera as THREE.PerspectiveCamera;
+    const distance=1.2*radius/Math.sin(Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*Math.min(1,camera.aspect)));
+    const eye=target.clone().addScaledVector(direction,distance);
+    focusControls.setLookAt(eye.x,eye.y,eye.z,target.x,target.y,target.z,true);
+    pendingFocus=null;
+}
 let canvasSize = { width: 1, height: 1, top: 0, left: 0 };
 
 function enhanceOffscreenCanvas(canvas: OffscreenCanvas) {
@@ -181,6 +195,12 @@ self.addEventListener("message", (event: MessageEvent) => {
     if (!type) return;
 
     switch (type) {
+        case 'focusTarget': pendingFocus=msg.data as typeof pendingFocus;applyFocus();break;
+        case 'poseDisplay': editableScene.setDisplay(msg.data as Parameters<typeof editableScene.setDisplay>[0]);break;
+        case 'comparisonPose':editableScene.setComparison(msg.data as Parameters<typeof editableScene.setComparison>[0]);break;
+        case 'editableMesh': editableScene.setMesh(msg.data as Parameters<typeof editableScene.setMesh>[0]); break;
+        case 'editableRays': editableScene.setRays(msg.data as Parameters<typeof editableScene.setRays>[0]); break;
+        case 'editablePose': editableScene.setPose(msg.data as Parameters<typeof editableScene.setPose>[0]); break;
         case 'pointCloudSource': {
             const source = msg.data as {url: string; reference: CloudReference; loading?: CloudLoadingOptions} | null;
             if (source) void pointCloudPlayer.open(source.url, source.reference, source.loading); else pointCloudPlayer.close();
@@ -216,7 +236,7 @@ self.addEventListener("message", (event: MessageEvent) => {
         }
         case "domEvent": {
             const p = msg.payload as { eventType: string; init: Record<string, unknown> };
-            if (canvas) {
+            if (canvas && !editableScene.pointer?.(p.eventType,p.init,canvasSize)) {
                 canvas.dispatchEvent(new SyntheticDomEvent(p.eventType, p.init));
             }
             break;
@@ -267,6 +287,7 @@ function WorkerScene() {
 
     useEffect(() => {
         console.log("[viewport3d worker] WorkerScene mounted");
+        focusControls=controlsRef.current;applyFocus();
         const unsub1 = workerDataStore.subscribeToFitCamera((pts) => {
             fitCameraToPoints(controlsRef.current, withCloudBounds(pts, pointCloudStore.getLatest()?.positions));
         });
@@ -274,6 +295,7 @@ function WorkerScene() {
             controlsRef.current?.reset(true);
         });
         return () => {
+            focusControls=null;
             unsub1();
             unsub2();
         };
